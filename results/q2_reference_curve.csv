@@ -1,0 +1,8 @@
+# converged quadratic (27-node hexahedra, h=2 mm) reference, same Mooney-Rivlin law; p = (p/mu0)*mu0
+pressure_kPa,theta_deg
+0,0
+128.930,10.9769
+257.860,21.3633
+386.790,31.1750
+515.720,40.4504
+644.650,49.2365

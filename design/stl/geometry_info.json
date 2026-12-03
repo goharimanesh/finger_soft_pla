@@ -1,0 +1,18 @@
+{
+  "length_mm": 90.0,
+  "width_mm": 20.0,
+  "height_mm": 18.0,
+  "solid_volume_mm3": 17167.296,
+  "cavity_volume_mm3": 11409.024,
+  "n_triangles": 3744,
+  "chamber_x_starts": [
+    12.0,
+    22.0,
+    32.0,
+    42.0,
+    52.0,
+    62.0,
+    72.0,
+    82.0
+  ]
+}

@@ -1,0 +1,9 @@
+{
+ "mesh": "h4",
+ "fem_model": "corotational",
+ "stiffness_scale": 0.2886,
+ "theta_600_h4_uncorrected_deg": 13.33,
+ "theta_600_reference_Q2_deg": 46.19,
+ "theta_600_h4_corrected_deg": 45.0,
+ "note": "Real-time mesh h4 (4,132 nodes, 14,340 tets) is over-stiff (locking). Its modulus is scaled so that the bending angle at 600 kPa matches the converged quadratic-element reference (same material). Computed with fe_reference/fe_solver.py (Mooney-Rivlin)."
+}

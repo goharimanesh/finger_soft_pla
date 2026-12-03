@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soft Finger Digital Twin</title>
+<meta name="description" content="Interactive dashboard for the SOFA model of the pneumatic Soft PLA finger: live SOFA coupling, offline surrogate and MediaPipe hand control.">
+<style>
+:root{
+  --bg:#0f1216; --panel:#171b21; --panel2:#1d222a; --line:#2a313b; --text:#e6e9ee; --muted:#9aa4b2;
+  --accent:#4fa3ff; --accent2:#ff7a59; --ok:#3ccf8e; --warn:#f2c14e; --bad:#ef5b5b; --plot-bg:#171b21;
+}
+:root[data-theme="light"]{
+  --bg:#f4f6f9; --panel:#ffffff; --panel2:#f0f3f7; --line:#d9dee6; --text:#18202a; --muted:#5b6675;
+  --accent:#1d6fd8; --accent2:#d9532f; --ok:#16a36b; --warn:#b98400; --bad:#c93a3a; --plot-bg:#ffffff;
+}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]){
+    --bg:#f4f6f9; --panel:#ffffff; --panel2:#f0f3f7; --line:#d9dee6; --text:#18202a; --muted:#5b6675;
+    --accent:#1d6fd8; --accent2:#d9532f; --ok:#16a36b; --warn:#b98400; --bad:#c93a3a; --plot-bg:#ffffff;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:13px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Vazirmatn,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:15px;margin:0;font-weight:650;letter-spacing:.2px}
+header .sub{color:var(--muted);font-size:12px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);font-size:12px;color:var(--muted);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.dot.ok{background:var(--ok)} .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad)}
+.spacer{flex:1}
+button,select,input[type=text],input[type=number]{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:5px 9px}
+button{cursor:pointer} button:hover{border-color:var(--accent)} button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.on{border-color:var(--accent2);color:var(--accent2)}
+button:disabled{opacity:.5;cursor:default}
+main{display:grid;grid-template-columns:300px 1fr 400px;gap:10px;padding:10px;height:calc(100% - 50px)}
+.col{display:flex;flex-direction:column;gap:10px;min-height:0;overflow:auto}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.card h2{font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);margin:0 0 8px;font-weight:600}
+.row{display:flex;align-items:center;gap:8px;margin:6px 0;flex-wrap:wrap}
+.row label{color:var(--muted);min-width:86px}
+input[type=range]{flex:1;accent-color:var(--accent)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.kpi{background:var(--panel2);border-radius:8px;padding:6px 8px}
+.kpi .v{font-size:19px;font-weight:650;font-variant-numeric:tabular-nums}
+.kpi .l{font-size:11px;color:var(--muted)}
+#view{position:relative;flex:1;min-height:320px;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--panel)}
+#view canvas{display:block;width:100%;height:100%}
+#legend{position:absolute;right:10px;top:10px;background:color-mix(in srgb,var(--panel) 85%,transparent);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:11px}
+#legend .bar{width:140px;height:9px;border-radius:3px;background:linear-gradient(90deg,#30123b,#4686fb,#1be5b5,#a4fc3c,#fbb938,#e4460a,#7a0403)}
+#legend .ends{display:flex;justify-content:space-between;color:var(--muted)}
+#viewinfo{position:absolute;left:10px;bottom:8px;color:var(--muted);font-size:11px}
+.plot{height:230px}
+#camwrap{position:relative;width:100%;aspect-ratio:4/3;background:#000;border-radius:8px;overflow:hidden}
+#cam,#camov{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.meter{height:10px;border-radius:5px;background:var(--panel2);overflow:hidden;flex:1;border:1px solid var(--line)}
+.meter>div{height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2))}
+.muted{color:var(--muted)} .small{font-size:11px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent} .seg button.sel{background:var(--accent);color:#fff}
+code{background:var(--panel2);padding:1px 5px;border-radius:4px}
+details summary{cursor:pointer;color:var(--muted)}
+.fa{direction:rtl;text-align:right;font-family:Vazirmatn,Tahoma,sans-serif}
+@media (max-width:1100px){ main{grid-template-columns:1fr;height:auto} #view{min-height:380px} }
+@media (max-width:520px){ header{flex-wrap:wrap} .kpis{grid-template-columns:repeat(2,1fr)} main{padding:8px 8px} }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Soft PLA finger · digital twin</h1>
+    <div class="sub" id="modelName">loading model…</div>
+  </div>
+  <div class="spacer"></div>
+  <span class="pill" title="Connection to the simulation"><span class="dot" id="connDot"></span><span id="connTxt">offline</span></span>
+  <span class="pill" title="Rendering / chart libraries"><span id="libTxt">libraries: …</span></span>
+  <button id="themeBtn" title="Toggle theme">◐</button>
+</header>
+
+<main>
+  <!-- ======================== LEFT: controls -->
+  <section class="col">
+    <div class="card">
+      <h2>Simulation source</h2>
+      <div class="row"><div class="seg" id="srcSeg"><button data-src="surrogate" class="sel">Offline model</button><button data-src="server">SOFA server</button></div></div>
+      <div class="row"><input type="text" id="srvUrl" value="" placeholder="http://127.0.0.1:8765" style="flex:1"><button id="connectBtn">Connect</button></div>
+      <div class="small muted" id="srcNote">Offline model: precomputed quasi-static solutions of the SOFA model, interpolated in the browser.</div>
+    </div>
+
+    <div class="card">
+      <h2>Actuation</h2>
+      <div class="row"><label>Command by</label>
+        <select id="cmdMode"><option value="slider">Slider / presets</option><option value="cycle">Sine cycle</option><option value="hand">Hand (MediaPipe)</option></select></div>
+      <div class="row"><label>Target p</label><input type="range" id="pSlider" min="0" max="600" step="5" value="0"><span id="pSliderTxt" style="min-width:64px;text-align:right">0 kPa</span></div>
+      <div class="row" id="presets"></div>
+      <div class="row"><label>Cycle (kPa, s)</label><input type="number" id="cycAmp" value="600" min="0" max="600" step="50" style="width:72px" title="amplitude (kPa)"><input type="number" id="cycPer" value="6" min="0.5" max="60" step="0.5" style="width:60px" title="period (s)"></div>
+      <div class="row"><label>Lag τ (offline)</label><input type="range" id="tau" min="0" max="1" step="0.01" value="0.15"><span id="tauTxt">0.15 s</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Display</h2>
+      <div class="row"><label>Colour</label><select id="colorMode"><option value="disp">Displacement |u|</option><option value="vm">von Mises stress</option><option value="solid">Solid</option></select></div>
+      <div class="row"><label>Ghost (p = 0)</label><input type="checkbox" id="ghost" checked></div>
+      <div class="row"><label>View</label><button data-view="iso">Iso</button><button data-view="side">Side</button><button data-view="top">Top</button></div>
+    </div>
+
+    <div class="card">
+      <h2>Recording</h2>
+      <div class="row"><button id="recBtn">● Record</button><button id="csvBtn" disabled>Download CSV</button><span class="small muted" id="recTxt"></span></div>
+    </div>
+
+    <div class="card">
+      <details><summary>How to connect SOFA · <bdi>راهنما</bdi></summary>
+        <div class="small" style="margin-top:6px">
+          1. <code>python sofa/live_server.py --mesh h2</code> (SofaPython3 + SoftRobots)<br>
+          2. open <code>http://127.0.0.1:8765/</code><br>
+          3. choose <b>Hand</b> and allow the camera.<br>
+          Without SOFA: <code>python sofa/live_server.py --surrogate</code>
+        </div>
+        <div class="small fa" style="margin-top:6px">
+          برای اتصال زنده، سرور SOFA را اجرا کنید و همین صفحه را از آدرس بالا باز کنید. در حالت «Hand» خم‌شدن انگشت اشارهٔ شما با MediaPipe اندازه‌گیری و به فشار تبدیل می‌شود.
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <!-- ======================== CENTER: 3D + KPIs -->
+  <section class="col">
+    <div class="card">
+      <div class="kpis">
+        <div class="kpi"><div class="v" id="kP">0.00</div><div class="l">pressure (bar)</div></div>
+        <div class="kpi"><div class="v" id="kTh">0.0°</div><div class="l">bending angle θ</div></div>
+        <div class="kpi"><div class="v" id="kTip">0.0</div><div class="l">tip deflection (mm)</div></div>
+        <div class="kpi"><div class="v" id="kHz">–</div><div class="l" id="kHzL">update rate (Hz)</div></div>
+      </div>
+    </div>
+    <div id="view">
+      <div id="legend"><div id="legTitle">|u| (mm)</div><div class="bar"></div><div class="ends"><span id="legMin">0</span><span id="legMax">–</span></div></div>
+      <div id="viewinfo">drag: rotate · wheel: zoom · right-drag: pan</div>
+    </div>
+  </section>
+
+  <!-- ======================== RIGHT: charts + camera -->
+  <section class="col">
+    <div class="card"><h2>θ – p characteristic</h2><div id="plotTP" class="plot"></div></div>
+    <div class="card"><h2>Time history</h2><div id="plotT" class="plot"></div></div>
+    <div class="card">
+      <h2>Hand control (MediaPipe)</h2>
+      <div class="row"><button id="camBtn">Start camera</button>
+        <select id="fingerSel"><option value="index">Index finger</option><option value="middle">Middle finger</option></select>
+        <select id="mapMode"><option value="angle">Mirror angle</option><option value="pressure">Flexion → pressure</option></select></div>
+      <div id="camwrap"><video id="cam" playsinline muted></video><canvas id="camov"></canvas></div>
+      <div class="row"><label>Flexion φ</label><div class="meter"><div id="flexBar"></div></div><span id="flexTxt" style="min-width:64px;text-align:right">–</span></div>
+      <div class="row"><button id="calOpen">Set open</button><button id="calFist">Set closed</button><span class="small muted" id="calTxt">open 20° · closed 200°</span></div>
+      <div class="row"><label>Smoothing</label><input type="range" id="smooth" min="0.2" max="3" step="0.1" value="1"><span id="smoothTxt" class="small">1.0 Hz</span></div>
+      <div class="small muted" id="handTxt">Camera off.</div>
+    </div>
+  </section>
+</main>
+
+<script src="data/surrogate.js"></script>
+<script type="module">
+// =====================================================================================================
+// Soft finger digital twin - dashboard logic
+// =====================================================================================================
+const $ = (id) => document.getElementById(id);
+const CDN = {
+  three: ["./vendor/three.module.min.js", "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js"],
+  plotly: ["./vendor/plotly.min.js", "https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"],
+  mp: ["./vendor/tasks-vision/vision_bundle.mjs", "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs"],
+  mpWasm: ["./vendor/tasks-vision/wasm", "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"],
+  mpModel: ["./vendor/hand_landmarker.task", "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"],
+};
+
+// ---------------------------------------------------------------- helpers
+const b64buf = (s) => { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function interp(x, xs, ys) {
+  if (x <= xs[0]) return ys[0];
+  for (let i = 1; i < xs.length; i++) if (x <= xs[i]) { const w = (x - xs[i - 1]) / (xs[i] - xs[i - 1]); return ys[i - 1] + w * (ys[i] - ys[i - 1]); }
+  return ys[ys.length - 1];
+}
+async function importFirst(urls) { let err; for (const u of urls) { try { return await import(u); } catch (e) { err = e; } } throw err; }
+function scriptFirst(urls, globalName) {
+  return new Promise((resolve, reject) => {
+    const tryAt = (k) => {
+      if (k >= urls.length) return reject(new Error("not available"));
+      const s = document.createElement("script"); s.src = urls[k]; s.async = true;
+      s.onload = () => (window[globalName] ? resolve(window[globalName]) : tryAt(k + 1));
+      s.onerror = () => { s.remove(); tryAt(k + 1); };
+      document.head.appendChild(s);
+    };
+    tryAt(0);
+  });
+}
+async function urlFirst(urls) {  // first URL that answers (for wasm dir / model file)
+  for (const u of urls) { try { const r = await fetch(u.endsWith("wasm") ? u + "/vision_wasm_internal.js" : u, { method: "HEAD" }); if (r.ok) return u; } catch (e) {} }
+  return urls[urls.length - 1];
+}
+// turbo-like colour map (7 stops, same as the legend)
+const CM = [[48,18,59],[70,134,251],[27,229,181],[164,252,60],[251,185,56],[228,70,10],[122,4,3]];
+function cmap(t, out, o) {
+  t = clamp(t, 0, 1) * (CM.length - 1); const i = Math.min(CM.length - 2, Math.floor(t)), w = t - i;
+  out[o] = (CM[i][0] + w * (CM[i + 1][0] - CM[i][0])) / 255; out[o + 1] = (CM[i][1] + w * (CM[i + 1][1] - CM[i][1])) / 255; out[o + 2] = (CM[i][2] + w * (CM[i + 1][2] - CM[i][2])) / 255;
+}
+
+// ---------------------------------------------------------------- state
+const S = {
+  src: "surrogate", model: null, nV: 0, rest: null, tris: null, pos: null, vm: null, disp: null,
+  curve: null, pMax: 600, pTarget: 0, p: 0, theta: 0, tip: 0, lastFrameT: 0, hz: 0, frames: 0, hzT: performance.now(),
+  cmd: "slider", tCycle0: performance.now(), es: null, server: "", rec: null, hist: [], tp: [],
+};
+
+// ---------------------------------------------------------------- model (offline surrogate)
+const SUR = window.SOFT_FINGER_SURROGATE || null;
+function loadSurrogate() {
+  if (!SUR) { $("modelName").textContent = "no offline model (dashboard/data/surrogate.js missing)"; return false; }
+  S.model = SUR.model; S.nV = SUR.n_vertices;
+  S.rest = new Float32Array(b64buf(SUR.rest)); S.tris = new Uint32Array(b64buf(SUR.tris));
+  S.levels = SUR.levels_kPa; S.U = SUR.u.map((u) => new Int16Array(b64buf(u))); S.uScale = SUR.u_scale;
+  S.VM = SUR.vm.map((v) => new Uint8Array(b64buf(v))); S.vmScale = SUR.vm_scale_MPa;
+  S.curve = SUR.curve; S.pMax = S.levels[S.levels.length - 1]; S.params = SUR.params;
+  S.pos = new Float32Array(S.rest); S.vm = new Float32Array(S.nV); S.disp = new Float32Array(S.nV);
+  $("modelName").textContent = SUR.model + " · " + S.nV.toLocaleString() + " surface vertices";
+  return true;
+}
+function surrogateUpdate(p) {
+  const L = S.levels; let k = 0; while (k < L.length - 2 && p > L[k + 1]) k++;
+  const w = clamp((p - L[k]) / (L[k + 1] - L[k]), 0, 1), a = S.U[k], b = S.U[k + 1], va = S.VM[k], vb = S.VM[k + 1], sc = S.uScale;
+  for (let i = 0, j = 0; i < S.nV; i++, j += 3) {
+    const ux = ((1 - w) * a[j] + w * b[j]) * sc, uy = ((1 - w) * a[j + 1] + w * b[j + 1]) * sc, uz = ((1 - w) * a[j + 2] + w * b[j + 2]) * sc;
+    S.pos[j] = S.rest[j] + ux; S.pos[j + 1] = S.rest[j + 1] + uy; S.pos[j + 2] = S.rest[j + 2] + uz;
+    S.disp[i] = Math.hypot(ux, uy, uz); S.vm[i] = ((1 - w) * va[i] + w * vb[i]) * S.vmScale;
+  }
+  S.theta = interp(p, S.curve.p_kPa, S.curve.theta_deg); S.tip = interp(p, S.curve.p_kPa, S.curve.tip_mm || S.curve.p_kPa.map(() => 0));
+}
+
+// ---------------------------------------------------------------- SOFA server connection
+async function connectServer(url) {
+  disconnectServer();
+  const base = (url || "").replace(/\/$/, "");
+  setConn("warn", "connecting…");
+  try {
+    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 2500);
+    const info = await (await fetch(base + "/api/info", { signal: ctl.signal })).json(); clearTimeout(to);
+    S.server = base; S.model = info.model; S.nV = info.n_vertices;
+    S.rest = new Float32Array(b64buf(info.rest)); S.tris = new Uint32Array(b64buf(info.tris));
+    S.pos = new Float32Array(S.rest); S.disp = new Float32Array(S.nV); S.vm = null;
+    if (info.curve) S.curve = info.curve; S.pMax = info.p_max_kPa || S.pMax; S.params = info.params || S.params;
+    S.src = "server"; S.mode = info.mode; buildGeometry();
+    $("modelName").textContent = info.model + " · " + S.nV.toLocaleString() + " surface vertices";
+    $("srcNote").textContent = info.mode === "sofa" ? "Live SOFA: the target pressure is sent to SOFA, the deformed surface is streamed back." : "Server replay of the precomputed model (no SOFA running).";
+    S.es = new EventSource(base + "/api/stream");
+    S.es.onmessage = (ev) => onFrame(JSON.parse(ev.data));
+    S.es.onerror = () => setConn("bad", "stream lost");
+    setConn("ok", info.mode === "sofa" ? "SOFA live" : "server (surrogate)");
+    selSeg("server"); updateColorOptions(); plotCurve();
+    return true;
+  } catch (e) {
+    setConn("bad", "server not reachable"); return false;
+  }
+}
+function disconnectServer() { if (S.es) { S.es.close(); S.es = null; } }
+function onFrame(f) {
+  const pos = new Float32Array(b64buf(f.pos));
+  if (pos.length === S.pos.length) {
+    S.pos.set(pos);
+    for (let i = 0, j = 0; i < S.nV; i++, j += 3) S.disp[i] = Math.hypot(pos[j] - S.rest[j], pos[j + 1] - S.rest[j + 1], pos[j + 2] - S.rest[j + 2]);
+  }
+  S.p = f.p_kPa; S.theta = f.theta_deg; S.simHz = f.sim_hz;
+  let mx = 0; for (let i = 0; i < S.nV; i++) mx = Math.max(mx, S.disp[i]); S.tip = mx;
+  S.dirty = true; tickRate();
+}
+let lastSent = 0, lastSentP = -1;
+function sendTarget(p, force) {
+  if (S.src !== "server" || !S.server && location.protocol === "file:") return;
+  const now = performance.now();
+  if (!force && (now - lastSent < 50 || Math.abs(p - lastSentP) < 0.5)) return;
+  lastSent = now; lastSentP = p;
+  fetch(S.server + "/api/pressure", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ p_kPa: p }) }).catch(() => {});
+}
+function setConn(cls, txt) { $("connDot").className = "dot " + cls; $("connTxt").textContent = txt; }
+function selSeg(src) { document.querySelectorAll("#srcSeg button").forEach((b) => b.classList.toggle("sel", b.dataset.src === src)); }
+function tickRate() { S.frames++; const now = performance.now(); if (now - S.hzT > 1000) { S.hz = S.frames * 1000 / (now - S.hzT); S.frames = 0; S.hzT = now; } }
+
+// ---------------------------------------------------------------- 3D view (three.js, with a canvas-2D fallback)
+let R = null;   // renderer abstraction: {setGeometry, update, setView, render}
+async function initRenderer() {
+  try {
+    const THREE = await importFirst(CDN.three);
+    R = makeThreeRenderer(THREE); return "three.js";
+  } catch (e) {
+    R = makeCanvasRenderer(); return "canvas fallback";
+  }
+}
+function makeOrbit(el, cam) { // minimal orbit/zoom/pan for a z-up scene
+  const st = { az: -0.75, el: 0.42, r: 190, tx: 45, ty: 0, tz: 0 }, drag = { b: -1 };
+  const apply = () => { const ce = Math.cos(st.el); cam.position.set(st.tx + st.r * ce * Math.cos(st.az), st.ty + st.r * ce * Math.sin(st.az), st.tz + st.r * Math.sin(st.el)); cam.lookAt(st.tx, st.ty, st.tz); };
+  el.addEventListener("contextmenu", (e) => e.preventDefault());
+  el.addEventListener("pointerdown", (e) => { drag.b = e.button; drag.x = e.clientX; drag.y = e.clientY; el.setPointerCapture(e.pointerId); });
+  el.addEventListener("pointerup", () => (drag.b = -1));
+  el.addEventListener("pointermove", (e) => {
+    if (drag.b < 0) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+    if (drag.b === 0) { st.az -= dx * 0.008; st.el = clamp(st.el + dy * 0.008, -1.5, 1.5); }
+    else { const k = st.r * 0.0015; st.tx -= (-Math.sin(st.az) * dx) * k; st.ty -= (Math.cos(st.az) * dx) * k; st.tz += dy * k; }
+    apply();
+  });
+  el.addEventListener("wheel", (e) => { e.preventDefault(); st.r = clamp(st.r * Math.exp(e.deltaY * 0.001), 40, 600); apply(); }, { passive: false });
+  apply();
+  return { set(az, el_, r) { st.az = az; st.el = el_; if (r) st.r = r; apply(); } };
+}
+function makeThreeRenderer(THREE) {
+  const host = $("view");
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  host.prepend(renderer.domElement);
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera(35, 1, 1, 3000); cam.up.set(0, 0, 1);
+  const orbit = makeOrbit(renderer.domElement, cam);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.6));
+  const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(60, -120, 160); scene.add(dl);
+  const grid = new THREE.GridHelper(200, 20, 0x667788, 0x334455); grid.rotation.x = Math.PI / 2; grid.position.set(45, 0, -40); scene.add(grid);
+  let mesh = null, ghost = null, geo = null, col = null, clampBox = null;
+  function setGeometry() {
+    if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); } if (ghost) { scene.remove(ghost); ghost.geometry.dispose(); }
+    geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(S.pos, 3));
+    col = new Float32Array(S.nV * 3); geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    geo.setIndex(new THREE.BufferAttribute(S.tris, 1)); geo.computeVertexNormals();
+    mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05, side: THREE.DoubleSide }));
+    scene.add(mesh);
+    const g2 = new THREE.BufferGeometry(); g2.setAttribute("position", new THREE.BufferAttribute(new Float32Array(S.rest), 3)); g2.setIndex(new THREE.BufferAttribute(S.tris, 1));
+    ghost = new THREE.Mesh(g2, new THREE.MeshBasicMaterial({ color: 0x8899aa, wireframe: true, transparent: true, opacity: 0.12 })); scene.add(ghost);
+    if (!clampBox && S.params) {
+      const c = S.params.clamp, W = S.params.width + 8, H = S.params.height + 8;
+      clampBox = new THREE.Mesh(new THREE.BoxGeometry(c + 4, W, H), new THREE.MeshStandardMaterial({ color: 0x5a6472, transparent: true, opacity: 0.55 }));
+      clampBox.position.set((c - 4) / 2, 0, S.params.height / 2); scene.add(clampBox);
+    }
+  }
+  function update(colors) { col.set(colors); geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true; geo.computeVertexNormals(); }
+  function resize() { const w = host.clientWidth, h = host.clientHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+  new ResizeObserver(resize).observe(host); resize();
+  return {
+    setGeometry, update, render: () => { if (ghost) ghost.visible = $("ghost").checked; renderer.render(scene, cam); },
+    setView: (v) => v === "side" ? orbit.set(-Math.PI / 2, 0.0, 180) : v === "top" ? orbit.set(-Math.PI / 2, 1.45, 200) : orbit.set(-0.75, 0.42, 190),
+    setBg: () => { scene.background = new THREE.Color(css("--panel")); },
+  };
+}
+function makeCanvasRenderer() { // painter's algorithm, flat shading - used when three.js cannot be loaded
+  const host = $("view"), cv = document.createElement("canvas"); host.prepend(cv);
+  const ctx = cv.getContext("2d"); let colors = null, order = null;
+  const v = { az: -0.75, el: 0.42, zoom: 1, drag: null };
+  cv.addEventListener("pointerdown", (e) => (v.drag = [e.clientX, e.clientY]));
+  window.addEventListener("pointerup", () => (v.drag = null));
+  cv.addEventListener("pointermove", (e) => { if (!v.drag) return; v.az -= (e.clientX - v.drag[0]) * 0.008; v.el = clamp(v.el + (e.clientY - v.drag[1]) * 0.008, -1.5, 1.5); v.drag = [e.clientX, e.clientY]; });
+  cv.addEventListener("wheel", (e) => { e.preventDefault(); v.zoom = clamp(v.zoom * Math.exp(-e.deltaY * 0.001), 0.3, 4); }, { passive: false });
+  function resize() { const d = Math.min(2, devicePixelRatio || 1); cv.width = host.clientWidth * d; cv.height = host.clientHeight * d; }
+  new ResizeObserver(resize).observe(host); resize();
+  function draw() {
+    const W = cv.width, H = cv.height; ctx.fillStyle = css("--panel"); ctx.fillRect(0, 0, W, H);
+    if (!S.pos || !colors) return;
+    const ca = Math.cos(v.az), sa = Math.sin(v.az), ce = Math.cos(v.el), se = Math.sin(v.el);
+    const n = S.tris.length / 3, P = S.pos, T = S.tris, sc = Math.min(W, H) / 120 * v.zoom;
+    const proj = (j) => { const x = P[j] - 45, y = P[j + 1], z = P[j + 2]; const xr = -x * sa + y * ca, yr = x * ca + y * sa; return [xr, -(z * ce - yr * se), z * se + yr * ce]; };
+    if (!order || order.length !== n) order = new Uint32Array(n);
+    const depth = new Float32Array(n), scr = new Float32Array(n * 6), shade = new Float32Array(n);
+    for (let t = 0; t < n; t++) {
+      const a = proj(3 * T[3 * t]), b = proj(3 * T[3 * t + 1]), c = proj(3 * T[3 * t + 2]);
+      depth[t] = a[2] + b[2] + c[2];
+      scr.set([a[0], a[1], b[0], b[1], c[0], c[1]], 6 * t);
+      const ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - a[0], vy = c[1] - a[1];
+      const nz = ux * vy - uy * vx; const l = Math.hypot(ux, uy, vx, vy) || 1; shade[t] = 0.55 + 0.45 * Math.min(1, Math.abs(nz) / (l * l * 0.5));
+      order[t] = t;
+    }
+    order.sort((i, j) => depth[i] - depth[j]);
+    const cx = W / 2, cy = H / 2 + 0.1 * H;
+    for (const t of order) {
+      const o = 6 * t, k = 3 * T[3 * t] / 3 * 3, s = shade[t];
+      ctx.fillStyle = `rgb(${255 * colors[k] * s | 0},${255 * colors[k + 1] * s | 0},${255 * colors[k + 2] * s | 0})`;
+      ctx.beginPath(); ctx.moveTo(cx + sc * scr[o], cy + sc * scr[o + 1]); ctx.lineTo(cx + sc * scr[o + 2], cy + sc * scr[o + 3]); ctx.lineTo(cx + sc * scr[o + 4], cy + sc * scr[o + 5]); ctx.closePath(); ctx.fill();
+    }
+  }
+  return {
+    setGeometry: () => {}, update: (c) => (colors = c), render: draw, setBg: () => {},
+    setView: (w) => { if (w === "side") { v.az = -Math.PI / 2; v.el = 0; } else if (w === "top") { v.az = -Math.PI / 2; v.el = 1.45; } else { v.az = -0.75; v.el = 0.42; } },
+  };
+}
+function buildGeometry() { R.setGeometry(); S.colors = new Float32Array(S.nV * 3); S.dirty = true; }
+function colorize() {
+  const mode = $("colorMode").value, c = S.colors;
+  if (mode === "solid") { for (let i = 0; i < S.nV; i++) { c[3 * i] = 0.62; c[3 * i + 1] = 0.7; c[3 * i + 2] = 0.86; } $("legend").style.display = "none"; return; }
+  $("legend").style.display = "";
+  const f = mode === "vm" && S.vm ? S.vm : S.disp;
+  let mx = 1e-9; for (let i = 0; i < S.nV; i++) mx = Math.max(mx, f[i]);
+  const top = mode === "vm" ? (S.vmScale ? S.vmScale * 255 : mx) : Math.max(mx, 1e-3);
+  for (let i = 0; i < S.nV; i++) cmap(f[i] / top, c, 3 * i);
+  $("legTitle").textContent = mode === "vm" ? "von Mises (MPa)" : "|u| (mm)"; $("legMin").textContent = "0"; $("legMax").textContent = top.toFixed(top < 10 ? 1 : 0);
+}
+function updateColorOptions() { $("colorMode").querySelector('option[value="vm"]').disabled = !S.vm; if (!S.vm && $("colorMode").value === "vm") $("colorMode").value = "disp"; }
+
+// ---------------------------------------------------------------- charts (Plotly, with a minimal canvas fallback)
+let PL = null;
+const plotLayout = (xt, yt, y2) => ({
+  margin: { l: 46, r: y2 ? 46 : 12, t: 8, b: 36 }, paper_bgcolor: css("--plot-bg"), plot_bgcolor: css("--plot-bg"),
+  font: { color: css("--text"), size: 11 }, showlegend: true, legend: { orientation: "h", y: 1.12, x: 0, font: { size: 10 } },
+  xaxis: { title: xt, gridcolor: css("--line"), zeroline: false }, yaxis: { title: yt, gridcolor: css("--line"), zeroline: false },
+  ...(y2 ? { yaxis2: { title: y2, overlaying: "y", side: "right", showgrid: false } } : {}),
+});
+function plotCurve() {
+  const c = S.curve; if (!c) return;
+  if (PL) {
+    PL.react("plotTP", [
+      { x: c.p_kPa, y: c.theta_deg, mode: "lines+markers", name: "model (" + (c.source || "") + ")", line: { color: css("--accent"), width: 2 }, marker: { size: 4 } },
+      { x: [], y: [], mode: "markers", name: "live", marker: { color: css("--accent2"), size: 5, opacity: 0.6 } },
+    ], plotLayout("pressure (kPa)", "θ (°)"), { displayModeBar: false, responsive: true });
+    PL.react("plotT", [
+      { x: [], y: [], mode: "lines", name: "p target", line: { color: css("--muted"), dash: "dot" } },
+      { x: [], y: [], mode: "lines", name: "p", line: { color: css("--accent") } },
+      { x: [], y: [], mode: "lines", name: "θ", yaxis: "y2", line: { color: css("--accent2") } },
+    ], plotLayout("time (s)", "p (kPa)", "θ (°)"), { displayModeBar: false, responsive: true });
+  }
+}
+let lastPlot = 0;
+function updatePlots(t) {
+  if (t - lastPlot < 150) return; lastPlot = t;
+  const H = S.hist; if (!H.length) return;
+  const t0 = H[H.length - 1].t - 20; const h = H.filter((r) => r.t >= t0);
+  if (PL) {
+    PL.restyle("plotTP", { x: [S.tp.map((r) => r[0])], y: [S.tp.map((r) => r[1])] }, [1]);
+    PL.restyle("plotT", { x: [h.map((r) => r.t), h.map((r) => r.t), h.map((r) => r.t)], y: [h.map((r) => r.pt), h.map((r) => r.p), h.map((r) => r.th)] }, [0, 1, 2]);
+  } else {
+    miniPlot("plotTP", [[S.curve.p_kPa, S.curve.theta_deg, css("--accent"), true], [S.tp.map((r) => r[0]), S.tp.map((r) => r[1]), css("--accent2"), false]], "p (kPa)", "θ (°)");
+    miniPlot("plotT", [[h.map((r) => r.t), h.map((r) => r.p), css("--accent"), true], [h.map((r) => r.t), h.map((r) => r.th * S.pMax / 60), css("--accent2"), true]], "t (s)", "p (kPa) · θ (scaled)");
+  }
+}
+function miniPlot(id, series, xl, yl) {
+  const host = $(id); let cv = host.querySelector("canvas"); if (!cv) { cv = document.createElement("canvas"); cv.style.width = "100%"; cv.style.height = "100%"; host.appendChild(cv); }
+  const d = Math.min(2, devicePixelRatio || 1); cv.width = host.clientWidth * d; cv.height = host.clientHeight * d;
+  const g = cv.getContext("2d"), W = cv.width, Hh = cv.height, m = 36 * d;
+  g.fillStyle = css("--plot-bg"); g.fillRect(0, 0, W, Hh);
+  let x0 = Infinity, x1 = -Infinity, y0 = 0, y1 = -Infinity;
+  for (const [xs, ys] of series) for (let i = 0; i < xs.length; i++) { x0 = Math.min(x0, xs[i]); x1 = Math.max(x1, xs[i]); y1 = Math.max(y1, ys[i]); }
+  if (!isFinite(x0) || x1 === x0) return; y1 = y1 > 0 ? y1 * 1.08 : 1;
+  const X = (x) => m + (x - x0) / (x1 - x0) * (W - 1.5 * m), Y = (y) => Hh - m + (y0 - y) / (y1 - y0) * (Hh - 1.6 * m);
+  g.strokeStyle = css("--line"); g.strokeRect(m, 0.6 * m, W - 1.5 * m, Hh - 1.6 * m);
+  g.fillStyle = css("--muted"); g.font = `${10 * d}px sans-serif`; g.fillText(xl, W / 2, Hh - 8 * d); g.fillText(yl, 4 * d, 0.45 * m);
+  g.fillText(x0.toFixed(0), m, Hh - m + 12 * d); g.fillText(x1.toFixed(0), W - 0.9 * m, Hh - m + 12 * d); g.fillText(y1.toFixed(0), 2 * d, 0.6 * m + 10 * d);
+  for (const [xs, ys, col, line] of series) {
+    g.strokeStyle = g.fillStyle = col; g.lineWidth = 1.5 * d; g.beginPath();
+    for (let i = 0; i < xs.length; i++) { if (line) { i ? g.lineTo(X(xs[i]), Y(ys[i])) : g.moveTo(X(xs[i]), Y(ys[i])); } else { g.fillRect(X(xs[i]) - 2 * d, Y(ys[i]) - 2 * d, 4 * d, 4 * d); } }
+    if (line) g.stroke();
+  }
+}
+
+// ---------------------------------------------------------------- MediaPipe hand control
+const ONE_EURO = (minCutoff, beta = 0.02, dCutoff = 1.0) => {  // Casiez et al. (2012) One-Euro filter
+  let xPrev = null, dxPrev = 0, tPrev = null;
+  const alpha = (fc, dt) => 1 / (1 + 1 / (2 * Math.PI * fc * dt));
+  return { set(mc) { minCutoff = mc; }, f(x, t) {
+    if (xPrev === null) { xPrev = x; tPrev = t; return x; }
+    const dt = Math.max(1e-3, t - tPrev); tPrev = t;
+    const dx = (x - xPrev) / dt, ad = alpha(dCutoff, dt); dxPrev = ad * dx + (1 - ad) * dxPrev;
+    const a = alpha(minCutoff + beta * Math.abs(dxPrev), dt); xPrev = a * x + (1 - a) * xPrev; return xPrev; } };
+};
+const H = { on: false, lm: null, video: $("cam"), ov: $("camov"), phi: null, s: 0, open: 20, closed: 200, filt: ONE_EURO(1.0), fps: 0, n: 0, t0: 0, lastTs: -1 };
+const FINGERS = { index: [0, 5, 6, 7, 8], middle: [0, 9, 10, 11, 12] };
+function angleDeg(a, b, c, d) { // angle between vectors b-a and d-c
+  const u = [b.x - a.x, b.y - a.y, b.z - a.z], v = [d.x - c.x, d.y - c.y, d.z - c.z];
+  const cs = (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (Math.hypot(...u) * Math.hypot(...v) + 1e-9);
+  return Math.acos(clamp(cs, -1, 1)) * 180 / Math.PI;
+}
+function flexion(lm, which) { // sum of MCP, PIP and DIP flexion angles (3-D world landmarks)
+  const [w, m, p, d, t] = FINGERS[which].map((i) => lm[i]);
+  return angleDeg(w, m, m, p) + angleDeg(m, p, p, d) + angleDeg(p, d, d, t);
+}
+async function startCamera() {
+  if (H.on) { stopCamera(); return; }
+  $("handTxt").textContent = "loading MediaPipe…";
+  try {
+    const vision = await importFirst(CDN.mp);
+    const wasm = await urlFirst(CDN.mpWasm), model = await urlFirst(CDN.mpModel);
+    const fileset = await vision.FilesetResolver.forVisionTasks(wasm);
+    H.lm = await vision.HandLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: model, delegate: "GPU" }, runningMode: "VIDEO", numHands: 1 });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: "user" }, audio: false });
+    H.video.srcObject = stream; await H.video.play(); H.on = true; H.t0 = performance.now(); H.n = 0;
+    $("camBtn").textContent = "Stop camera"; $("camBtn").classList.add("on"); $("handTxt").textContent = "show one hand to the camera";
+    $("cmdMode").value = "hand"; S.cmd = "hand";
+    requestAnimationFrame(handLoop);
+  } catch (e) {
+    $("handTxt").textContent = "Hand tracking unavailable: " + (e && e.message ? e.message : e) + " (needs http://localhost or https, camera permission, and the MediaPipe files - see vendor/README)";
+  }
+}
+function stopCamera() { H.on = false; const s = H.video.srcObject; if (s) s.getTracks().forEach((t) => t.stop()); H.video.srcObject = null; $("camBtn").textContent = "Start camera"; $("camBtn").classList.remove("on"); $("handTxt").textContent = "Camera off."; }
+function handLoop() {
+  if (!H.on) return;
+  const v = H.video, now = performance.now();
+  if (v.readyState >= 2 && v.currentTime !== H.lastTs) {
+    H.lastTs = v.currentTime;
+    const res = H.lm.detectForVideo(v, now);
+    const ov = H.ov, g = ov.getContext("2d"); ov.width = v.videoWidth; ov.height = v.videoHeight; g.clearRect(0, 0, ov.width, ov.height);
+    if (res.landmarks && res.landmarks.length) {
+      const L2 = res.landmarks[0], LW = (res.worldLandmarks && res.worldLandmarks[0]) || L2;
+      drawHand(g, L2, ov.width, ov.height);
+      const phi = H.filt.f(flexion(LW, $("fingerSel").value), now / 1000); H.phi = phi;
+      H.s = clamp((phi - H.open) / (H.closed - H.open), 0, 1);
+      $("flexBar").style.width = (100 * H.s).toFixed(0) + "%"; $("flexTxt").textContent = phi.toFixed(0) + "° · " + (100 * H.s).toFixed(0) + "%";
+      $("handTxt").textContent = "tracking " + ($("fingerSel").value) + " finger";
+    } else { $("handTxt").textContent = "no hand detected"; }
+    H.n++; if (now - H.t0 > 1000) { H.fps = H.n * 1000 / (now - H.t0); H.n = 0; H.t0 = now; }
+  }
+  requestAnimationFrame(handLoop);
+}
+const HAND_EDGES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+function drawHand(g, L, W, Hh) {
+  const act = FINGERS[$("fingerSel").value];
+  g.lineWidth = 3; g.strokeStyle = "rgba(255,255,255,.75)";
+  for (const [a, b] of HAND_EDGES) { g.beginPath(); g.moveTo(L[a].x * W, L[a].y * Hh); g.lineTo(L[b].x * W, L[b].y * Hh); g.stroke(); }
+  for (let i = 0; i < L.length; i++) { g.fillStyle = act.includes(i) ? "#ff7a59" : "#4fa3ff"; g.beginPath(); g.arc(L[i].x * W, L[i].y * Hh, act.includes(i) ? 6 : 4, 0, 7); g.fill(); }
+}
+function handTarget() { // map normalised flexion s to a target pressure
+  if (H.phi === null) return S.pTarget;
+  if ($("mapMode").value === "pressure" || !S.curve) return H.s * S.pMax;
+  const c = S.curve, thMax = c.theta_deg[c.theta_deg.length - 1];
+  return interp(H.s * thMax, c.theta_deg, c.p_kPa);   // inverse of the model theta(p): mirror the finger angle
+}
+
+// ---------------------------------------------------------------- main loop
+let tPrev = performance.now();
+function loop(t) {
+  const dt = Math.min(0.1, (t - tPrev) / 1000); tPrev = t;
+  // command
+  if (S.cmd === "cycle") { const A = +$("cycAmp").value, Tp = +$("cycPer").value; S.pTarget = A * 0.5 * (1 - Math.cos(2 * Math.PI * ((t - S.tCycle0) / 1000) / Tp)); }
+  else if (S.cmd === "hand") S.pTarget = handTarget();
+  else S.pTarget = +$("pSlider").value;
+  S.pTarget = clamp(S.pTarget, 0, S.pMax);
+  if (S.cmd !== "slider") { $("pSlider").value = S.pTarget; }
+  $("pSliderTxt").textContent = S.pTarget.toFixed(0) + " kPa";
+  // simulation
+  if (S.src === "surrogate") {
+    const tau = +$("tau").value; S.p = tau > 0 ? S.p + (S.pTarget - S.p) * (1 - Math.exp(-dt / tau)) : S.pTarget;
+    surrogateUpdate(S.p); S.dirty = true; tickRate();
+  } else sendTarget(S.pTarget);
+  if (S.dirty) { colorize(); R.update(S.colors); S.dirty = false; }
+  R.render();
+  // KPIs and history
+  $("kP").textContent = (S.p / 100).toFixed(2); $("kTh").textContent = S.theta.toFixed(1) + "°"; $("kTip").textContent = S.tip.toFixed(1);
+  $("kHz").textContent = S.src === "server" ? (S.simHz ? S.simHz.toFixed(0) + " / " + S.hz.toFixed(0) : S.hz.toFixed(0)) : S.hz.toFixed(0);
+  $("kHzL").textContent = S.src === "server" ? (S.mode === "sofa" ? "SOFA steps/s · frames/s" : "server updates/s · frames/s") : "update rate (Hz)" + (H.on ? " · hand " + H.fps.toFixed(0) : "");
+  const ts = t / 1000, row = { t: ts, pt: S.pTarget, p: S.p, th: S.theta, phi: H.phi };
+  S.hist.push(row); if (S.hist.length > 3000) S.hist.splice(0, S.hist.length - 3000);
+  S.tp.push([S.p, S.theta]); if (S.tp.length > 300) S.tp.shift();
+  if (S.rec) S.rec.push(row), ($("recTxt").textContent = S.rec.length + " rows");
+  updatePlots(t);
+  requestAnimationFrame(loop);
+}
+
+// ---------------------------------------------------------------- UI wiring
+function wire() {
+  const pre = $("presets");
+  for (const b of [0, 1, 2, 3, 4, 5, 6]) { const x = document.createElement("button"); x.textContent = b + " bar"; x.onclick = () => { $("cmdMode").value = "slider"; S.cmd = "slider"; $("pSlider").value = 100 * b; }; pre.appendChild(x); }
+  $("pSlider").max = S.pMax;
+  $("cmdMode").onchange = (e) => { S.cmd = e.target.value; S.tCycle0 = performance.now(); if (S.cmd === "hand" && !H.on) startCamera(); };
+  $("pSlider").oninput = () => { $("cmdMode").value = "slider"; S.cmd = "slider"; };
+  $("tau").oninput = (e) => ($("tauTxt").textContent = (+e.target.value).toFixed(2) + " s");
+  $("colorMode").onchange = () => (S.dirty = true);
+  document.querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => R.setView(b.dataset.view)));
+  $("srcSeg").onclick = async (e) => {
+    const s = e.target.dataset.src; if (!s) return;
+    if (s === "server") { await connectServer($("srvUrl").value || (location.protocol.startsWith("http") ? location.origin : "http://127.0.0.1:8765")); }
+    else { disconnectServer(); loadSurrogate(); buildGeometry(); S.src = "surrogate"; selSeg("surrogate"); setConn("", "offline model"); updateColorOptions(); plotCurve();
+      $("srcNote").textContent = "Offline model: precomputed quasi-static solutions of the SOFA model, interpolated in the browser."; }
+  };
+  $("connectBtn").onclick = () => connectServer($("srvUrl").value || "http://127.0.0.1:8765");
+  $("camBtn").onclick = startCamera;
+  $("calOpen").onclick = () => { if (H.phi !== null) H.open = H.phi; calTxt(); };
+  $("calFist").onclick = () => { if (H.phi !== null) H.closed = Math.max(H.phi, H.open + 10); calTxt(); };
+  $("smooth").oninput = (e) => { H.filt.set(+e.target.value); $("smoothTxt").textContent = (+e.target.value).toFixed(1) + " Hz"; };
+  $("recBtn").onclick = () => { if (S.rec) { $("recBtn").textContent = "● Record"; $("recBtn").classList.remove("on"); $("csvBtn").disabled = false; S.recDone = S.rec; S.rec = null; } else { S.rec = []; $("recBtn").textContent = "■ Stop"; $("recBtn").classList.add("on"); } };
+  $("csvBtn").onclick = () => {
+    const rows = S.recDone || []; const t0 = rows.length ? rows[0].t : 0;
+    const txt = "t_s,p_target_kPa,p_kPa,theta_deg,hand_flexion_deg\n" + rows.map((r) => [(r.t - t0).toFixed(3), r.pt.toFixed(2), r.p.toFixed(2), r.th.toFixed(3), r.phi === null ? "" : r.phi.toFixed(2)].join(",")).join("\n");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/csv" })); a.download = "soft_finger_session.csv"; a.click();
+  };
+  $("themeBtn").onclick = () => { const r = document.documentElement; const dark = getComputedStyle(r).getPropertyValue("--bg").trim() === "#0f1216"; r.dataset.theme = dark ? "light" : "dark"; R.setBg(); plotCurve(); S.dirty = true; };
+}
+function calTxt() { $("calTxt").textContent = `open ${H.open.toFixed(0)}° · closed ${H.closed.toFixed(0)}°`; }
+
+// ---------------------------------------------------------------- start
+(async function main() {
+  const r3 = await initRenderer();
+  try { PL = await scriptFirst(CDN.plotly, "Plotly"); } catch (e) { PL = null; }
+  $("libTxt").textContent = "3D: " + r3 + " · charts: " + (PL ? "Plotly" : "canvas fallback");
+  const ok = loadSurrogate();
+  if (ok) { buildGeometry(); setConn("", "offline model"); }
+  wire(); R.setBg(); updateColorOptions(); plotCurve(); calTxt();
+  if (location.protocol.startsWith("http")) { $("srvUrl").value = location.origin; connectServer(location.origin).then((c) => { if (!c && ok) { selSeg("surrogate"); setConn("", "offline model"); } }); }
+  window.__dash = { S, H };   // for debugging / automated tests
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

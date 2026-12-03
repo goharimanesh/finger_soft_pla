@@ -1,0 +1,4 @@
+numpy
+scipy
+matplotlib
+# SOFA v23.12 (or newer) with SofaPython3 is installed separately: https://www.sofa-framework.org/download/
