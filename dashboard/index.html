@@ -71,6 +71,7 @@ details summary{cursor:pointer;color:var(--muted)}
   <div>
     <h1>Soft PLA finger · digital twin</h1>
     <div class="sub" id="modelName">loading model…</div>
+    <div class="sub"><a href="../" style="color:var(--accent)">← project page</a></div>
   </div>
   <div class="spacer"></div>
   <span class="pill" title="Connection to the simulation"><span class="dot" id="connDot"></span><span id="connTxt">offline</span></span>
@@ -595,7 +596,14 @@ function calTxt() { $("calTxt").textContent = `open ${H.open.toFixed(0)}° · cl
   const ok = loadSurrogate();
   if (ok) { buildGeometry(); setConn("", "offline model"); }
   wire(); R.setBg(); updateColorOptions(); plotCurve(); calTxt();
-  if (location.protocol.startsWith("http")) { $("srvUrl").value = location.origin; connectServer(location.origin).then((c) => { if (!c && ok) { selSeg("surrogate"); setConn("", "offline model"); } }); }
+  const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  if (location.protocol.startsWith("http") && LOCAL) {   // served by sofa/live_server.py -> try the live SOFA connection
+    $("srvUrl").value = location.origin;
+    connectServer(location.origin).then((c) => { if (!c && ok) { selSeg("surrogate"); setConn("", "offline model"); } });
+  } else {                                               // GitHub Pages / file:// -> offline model of the SOFA results
+    $("srvUrl").value = "http://127.0.0.1:8765";
+    $("srcNote").textContent = "Offline model: SOFA batch solutions interpolated in the browser. For live SOFA, run sofa/live_server.py and open http://127.0.0.1:8765/.";
+  }
   window.__dash = { S, H };   // for debugging / automated tests
   requestAnimationFrame(loop);
 })();
