@@ -183,14 +183,19 @@ function interp(x, xs, ys) {
   for (let i = 1; i < xs.length; i++) if (x <= xs[i]) { const w = (x - xs[i - 1]) / (xs[i] - xs[i - 1]); return ys[i - 1] + w * (ys[i] - ys[i - 1]); }
   return ys[ys.length - 1];
 }
-async function importFirst(urls) { let err; for (const u of urls) { try { return await import(u); } catch (e) { err = e; } } throw err; }
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+async function importFirst(urls, ms = 7000) {   // a filtered CDN may hang instead of failing -> time-out and fall back
+  let err; for (const u of urls) { try { return await withTimeout(import(u), ms); } catch (e) { err = e; } } throw err;
+}
 function scriptFirst(urls, globalName) {
   return new Promise((resolve, reject) => {
     const tryAt = (k) => {
       if (k >= urls.length) return reject(new Error("not available"));
       const s = document.createElement("script"); s.src = urls[k]; s.async = true;
-      s.onload = () => (window[globalName] ? resolve(window[globalName]) : tryAt(k + 1));
-      s.onerror = () => { s.remove(); tryAt(k + 1); };
+      let done = false; const next = () => { if (!done) { done = true; s.remove(); tryAt(k + 1); } };
+      const timer = setTimeout(next, 7000);
+      s.onload = () => { if (done) return; clearTimeout(timer); if (window[globalName]) { done = true; resolve(window[globalName]); } else next(); };
+      s.onerror = () => { clearTimeout(timer); next(); };
       document.head.appendChild(s);
     };
     tryAt(0);
@@ -590,7 +595,9 @@ function calTxt() { $("calTxt").textContent = `open ${H.open.toFixed(0)}° · cl
 
 // ---------------------------------------------------------------- start
 (async function main() {
+  $("viewinfo").textContent = "loading the 3-D library…";
   const r3 = await initRenderer();
+  $("viewinfo").textContent = "drag: rotate · wheel: zoom · right-drag: pan";
   try { PL = await scriptFirst(CDN.plotly, "Plotly"); } catch (e) { PL = null; }
   $("libTxt").textContent = "3D: " + r3 + " · charts: " + (PL ? "Plotly" : "canvas fallback");
   const ok = loadSurrogate();
